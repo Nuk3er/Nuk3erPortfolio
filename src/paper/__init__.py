@@ -1,9 +1,26 @@
-class PaperLedger:
-    """Phase 4 placeholder: paper-fill execution + P&L tracking.
+"""Phase 4: paper-fill ledger.
 
-    Simulates fills at the current best price on Polymarket's CLOB, tracks
-    position, mark-to-market value, and realized P&L. No real orders.
-    """
+See `src.paper.ledger` for the implementation.
+"""
 
-    def record_fill(self, *args, **kwargs):
-        raise NotImplementedError("PaperLedger is scheduled for Phase 4.")
+from src.paper.ledger import (
+    DEFAULT_STARTING_USDC,
+    Fill,
+    Ledger,
+    Position,
+    fill_market_buy,
+    fill_market_sell,
+    load,
+    save,
+)
+
+__all__ = [
+    "DEFAULT_STARTING_USDC",
+    "Fill",
+    "Ledger",
+    "Position",
+    "fill_market_buy",
+    "fill_market_sell",
+    "load",
+    "save",
+]

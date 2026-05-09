@@ -46,7 +46,7 @@ async def resolve_market(client: httpx.AsyncClient, slug: str) -> ResolvedMarket
 
 
 async def fetch_book(client: httpx.AsyncClient, token_id: str) -> dict:
-    """Fetch the CLOB orderbook for a single outcome token."""
+    """Fetch the CLOB orderbook for a single outcome token (top-of-book summary)."""
     resp = await client.get(CLOB_BOOK, params={"token_id": token_id})
     resp.raise_for_status()
     book = resp.json()
@@ -61,6 +61,38 @@ async def fetch_book(client: httpx.AsyncClient, token_id: str) -> dict:
         "best_ask": best_ask,
         "mid": mid,
         "depth": {"bids": len(bids), "asks": len(asks)},
+        "ts": time.time(),
+    }
+
+
+async def fetch_full_book(client: httpx.AsyncClient, token_id: str) -> dict:
+    """Fetch the CLOB orderbook with the full ladder.
+
+    The Polymarket CLOB returns bids sorted ascending (best bid is last) and
+    asks sorted ascending (best ask is first). We normalise here:
+      - asks: ascending [(price, size), ...] starting from best ask
+      - bids: descending [(price, size), ...] starting from best bid
+    Each level is a tuple of floats so the ledger can walk it directly.
+    """
+    resp = await client.get(CLOB_BOOK, params={"token_id": token_id})
+    resp.raise_for_status()
+    book = resp.json()
+    raw_bids = book.get("bids") or []
+    raw_asks = book.get("asks") or []
+    bids = [(float(b["price"]), float(b["size"])) for b in raw_bids]
+    asks = [(float(a["price"]), float(a["size"])) for a in raw_asks]
+    bids.sort(key=lambda x: x[0], reverse=True)  # best bid first
+    asks.sort(key=lambda x: x[0])                # best ask first
+    best_bid = bids[0][0] if bids else None
+    best_ask = asks[0][0] if asks else None
+    mid = (best_bid + best_ask) / 2 if best_bid is not None and best_ask is not None else None
+    return {
+        "token_id": token_id,
+        "best_bid": best_bid,
+        "best_ask": best_ask,
+        "mid": mid,
+        "bids": bids,
+        "asks": asks,
         "ts": time.time(),
     }
 

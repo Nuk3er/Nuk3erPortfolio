@@ -22,7 +22,7 @@ scaffolded as stubs that raise `NotImplementedError`. Their planned roles:
 | ----- | --------------- | -------- | ------------------------------------------------------------- |
 | 2     | `src/sim/`      | **done** | "MiroFish" Monte Carlo / GBM ETH-price simulator.             |
 | 3     | `src/agents/`   | **done** | Six Gemini-powered agents (free tier) that vote on demand.    |
-| 4     | `src/paper/`    | stub     | Paper-fill ledger and P&L tracking.                           |
+| 4     | `src/paper/`    | **done** | Paper-fill ledger and P&L tracking.                           |
 | 5     | `src/backtest/` | stub     | Historical replay of `logs/ticks-*.jsonl` through the swarm.  |
 
 ## Setup
@@ -91,6 +91,31 @@ quota for `gemini-2.5-pro`.
 **Stub-friendly.** `AgentSwarm(client)` accepts any object exposing
 `generate_vote(system, user) -> dict`. Tests in `tests/test_agents.py`
 inject a fake client; no network or API key needed for `pytest`.
+
+## Paper-fill ledger (Phase 4)
+
+Pure-Python state machine that simulates Polymarket fills by walking the
+CLOB book. State persists to `state/paper.json` (snapshot) and
+`state/trades.jsonl` (append-only audit log). Both are gitignored.
+
+```bash
+python -m src.paper status                          # show cash + positions
+python -m src.paper buy --outcome Yes --usdc 25     # paper market buy
+python -m src.paper sell --outcome Yes --shares 50  # paper market sell
+python -m src.paper mark                            # MTM against current books
+python -m src.paper settle --winner Yes             # resolve at $1/winning share
+python -m src.paper reset --yes                     # wipe state
+```
+
+Defaults to $1,000 starting USDC; fees default to 0 bps and are
+configurable per Ledger. Long-only, market-orders-only by design --
+limit orders and shorts are out of scope for this prototype.
+
+The fill walker (`fill_market_buy` / `fill_market_sell` in
+`src/paper/ledger.py`) is pure: feed it a sorted list of
+`(price, size)` tuples plus a budget or share target and it returns the
+exact average fill price. Tests assert exact values across single-level,
+multi-level walk, and fee-reserved cases.
 
 ## Tests
 
