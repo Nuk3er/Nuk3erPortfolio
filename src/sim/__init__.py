@@ -1,9 +1,27 @@
-class MiroFishEngine:
-    """Phase 2 placeholder: Monte Carlo / GBM ETH-price simulator.
+"""Phase 2: MiroFish GBM Monte Carlo simulator.
 
-    Will consume `logs/ticks-*.jsonl` and produce a distribution over ETH
-    price at a Polymarket market's resolution time.
-    """
+See `src.sim.mirofish` for the implementation. The names re-exported here
+form the stable public API consumed by future phases (agents, backtest).
+"""
 
-    def simulate(self, *args, **kwargs):
-        raise NotImplementedError("MiroFishEngine is scheduled for Phase 2.")
+from src.sim.mirofish import (
+    GBMParams,
+    MiroFishEngine,
+    SimulationResult,
+    fit_gbm_params,
+    load_eth_series,
+    prob_above,
+    quantiles,
+    simulate_paths,
+)
+
+__all__ = [
+    "GBMParams",
+    "MiroFishEngine",
+    "SimulationResult",
+    "fit_gbm_params",
+    "load_eth_series",
+    "prob_above",
+    "quantiles",
+    "simulate_paths",
+]

@@ -18,12 +18,12 @@ public-API calls per tick and writes a JSONL record:
 Future phases (`src/sim/`, `src/agents/`, `src/paper/`, `src/backtest/`) are
 scaffolded as stubs that raise `NotImplementedError`. Their planned roles:
 
-| Phase | Module          | Purpose                                                       |
-| ----- | --------------- | ------------------------------------------------------------- |
-| 2     | `src/sim/`      | "MiroFish" Monte Carlo / GBM ETH-price simulator.             |
-| 3     | `src/agents/`   | Six Gemini-powered agents (free tier) that vote on each tick. |
-| 4     | `src/paper/`    | Paper-fill ledger and P&L tracking.                           |
-| 5     | `src/backtest/` | Historical replay of `logs/ticks-*.jsonl` through the swarm.  |
+| Phase | Module          | Status   | Purpose                                                       |
+| ----- | --------------- | -------- | ------------------------------------------------------------- |
+| 2     | `src/sim/`      | **done** | "MiroFish" Monte Carlo / GBM ETH-price simulator.             |
+| 3     | `src/agents/`   | stub     | Six Gemini-powered agents (free tier) that vote on each tick. |
+| 4     | `src/paper/`    | stub     | Paper-fill ledger and P&L tracking.                           |
+| 5     | `src/backtest/` | stub     | Historical replay of `logs/ticks-*.jsonl` through the swarm.  |
 
 ## Setup
 
@@ -44,6 +44,25 @@ python -m src.main
 
 Each tick prints a JSON line to stdout and appends it to
 `logs/ticks-YYYY-MM-DD.jsonl` (UTC date). Stop with `Ctrl-C`.
+
+## MiroFish simulator (Phase 2)
+
+Reads every `logs/ticks-*.jsonl` you've collected, fits drift/vol from the ETH
+mid-price log returns, and runs a Geometric Brownian Motion Monte Carlo to
+produce a forward distribution.
+
+```bash
+python -m src.sim --horizon 86400 --threshold 3500 --threshold 4000 --paths 10000
+```
+
+Output is a single JSON blob with the fitted GBM parameters (per-second and
+annualized), terminal-price quantiles, and `P(S_T > threshold)` for each
+threshold you pass. Repeat `--threshold` to score multiple Polymarket
+strike-style markets in one run.
+
+This is intentionally simple: GBM, not stochastic vol; MLE-style fit, not
+Bayesian; no microstructure adjustments. Treat the output as a sanity check,
+not a forecast.
 
 ## Tests
 
