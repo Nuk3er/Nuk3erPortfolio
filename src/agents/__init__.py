@@ -1,10 +1,23 @@
-class AgentSwarm:
-    """Phase 3 placeholder: six Gemini-powered agents (free tier only).
+"""Phase 3: six-agent Gemini swarm.
 
-    Planned roles: momentum, mean-reversion, orderbook, sentiment, risk,
-    arbitrator. Each receives the same tick payload and votes; the
-    arbitrator reconciles into a single paper-trade decision.
-    """
+See `src.agents.swarm` for the orchestrator and `src.agents.payload` for
+the observation builder.
+"""
 
-    def vote(self, *args, **kwargs):
-        raise NotImplementedError("AgentSwarm is scheduled for Phase 3.")
+from src.agents.swarm import (
+    AgentSwarm,
+    AgentVote,
+    GeminiClient,
+    GoogleGeminiClient,
+    ROLES,
+    SwarmResult,
+)
+
+__all__ = [
+    "AgentSwarm",
+    "AgentVote",
+    "GeminiClient",
+    "GoogleGeminiClient",
+    "ROLES",
+    "SwarmResult",
+]

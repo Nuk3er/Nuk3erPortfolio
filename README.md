@@ -21,7 +21,7 @@ scaffolded as stubs that raise `NotImplementedError`. Their planned roles:
 | Phase | Module          | Status   | Purpose                                                       |
 | ----- | --------------- | -------- | ------------------------------------------------------------- |
 | 2     | `src/sim/`      | **done** | "MiroFish" Monte Carlo / GBM ETH-price simulator.             |
-| 3     | `src/agents/`   | stub     | Six Gemini-powered agents (free tier) that vote on each tick. |
+| 3     | `src/agents/`   | **done** | Six Gemini-powered agents (free tier) that vote on demand.    |
 | 4     | `src/paper/`    | stub     | Paper-fill ledger and P&L tracking.                           |
 | 5     | `src/backtest/` | stub     | Historical replay of `logs/ticks-*.jsonl` through the swarm.  |
 
@@ -63,6 +63,34 @@ strike-style markets in one run.
 This is intentionally simple: GBM, not stochastic vol; MLE-style fit, not
 Bayesian; no microstructure adjustments. Treat the output as a sanity check,
 not a forecast.
+
+## Six-agent Gemini swarm (Phase 3)
+
+Five role agents — `momentum`, `mean_reversion`, `orderbook`, `sentiment`,
+`risk` — vote independently on the same observation. A sixth `arbitrator`
+agent then sees all five votes and produces the final swarm decision.
+
+```bash
+# 1. Get a free key at https://aistudio.google.com/app/apikey, paste into .env
+# 2. Run one round (six Gemini calls):
+python -m src.agents --threshold 3500 --threshold 4000 --horizon 86400
+```
+
+Output is a JSON blob with each role's `{action, confidence, rationale}`,
+the arbitrator's final vote, and the full observation.
+
+**Why on-demand, not per-tick.** Gemini Flash's free tier is ~10 RPM. Six
+calls per round means a round costs ~36 seconds of free-tier budget at
+peak rate; running every 5-second tick would saturate the limit
+immediately. Schedule rounds at a sensible cadence (e.g. every few
+minutes) or trigger them on a price-move threshold.
+
+**Default model:** `gemini-2.5-flash`. Override with `--model` if you have
+quota for `gemini-2.5-pro`.
+
+**Stub-friendly.** `AgentSwarm(client)` accepts any object exposing
+`generate_vote(system, user) -> dict`. Tests in `tests/test_agents.py`
+inject a fake client; no network or API key needed for `pytest`.
 
 ## Tests
 
