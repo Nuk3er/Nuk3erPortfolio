@@ -7,23 +7,22 @@ Research scaffold for a multi-agent Polymarket / ETH paper-trading prototype.
 > trades it *would* hypothetically make. Nothing here is a forecast,
 > recommendation, or claim of profit.
 
-## What's in the box (Phase 1)
+## What's in the box
 
-The current MVP is the **live data feed** — an async loop that fans out two
+Phase 1 is the **live data feed** — an async loop that fans out two
 public-API calls per tick and writes a JSONL record:
 
 - ETH/USDT top-of-book from Binance public REST.
 - Polymarket CLOB orderbook for every outcome of a configured market.
 
-Future phases (`src/sim/`, `src/agents/`, `src/paper/`, `src/backtest/`) are
-scaffolded as stubs that raise `NotImplementedError`. Their planned roles:
+The later phases build on that log:
 
 | Phase | Module          | Status   | Purpose                                                       |
 | ----- | --------------- | -------- | ------------------------------------------------------------- |
 | 2     | `src/sim/`      | **done** | "MiroFish" Monte Carlo / GBM ETH-price simulator.             |
 | 3     | `src/agents/`   | **done** | Six Gemini-powered agents (free tier) that vote on demand.    |
 | 4     | `src/paper/`    | **done** | Paper-fill ledger and P&L tracking.                           |
-| 5     | `src/backtest/` | stub     | Historical replay of `logs/ticks-*.jsonl` through the swarm.  |
+| 5     | `src/backtest/` | **done** | Historical replay of `logs/ticks-*.jsonl` through the swarm.  |
 
 ## Setup
 
@@ -116,6 +115,39 @@ The fill walker (`fill_market_buy` / `fill_market_sell` in
 `(price, size)` tuples plus a budget or share target and it returns the
 exact average fill price. Tests assert exact values across single-level,
 multi-level walk, and fee-reserved cases.
+
+## Backtest replay (Phase 5)
+
+Replays your collected `logs/ticks-*.jsonl` through a swarm and the Phase-4
+paper ledger, producing decisions, fills, an equity curve, and a final
+mark-to-market — entirely offline.
+
+```bash
+python -m src.backtest --every 300 --usdc 25 --threshold 3500
+```
+
+By default decisions come from `HeuristicSwarm`, a deterministic rule-based
+stand-in for the Gemini swarm: the same five roles (momentum,
+mean-reversion, orderbook, sentiment, risk) implemented as plain
+arithmetic, plus a majority-vote arbitrator honoring the same risk-veto
+rule. No API key, no rate limits, reproducible runs — and a baseline the
+real swarm has to beat. Pass `--gemini` (optionally `--model`,
+`--round-sleep 36`) to replay through the real six-agent swarm instead;
+each decision then costs six Gemini calls.
+
+Honesty notes:
+
+- **No look-ahead.** Each observation is built only from ticks at or before
+  the decision timestamp; MiroFish is re-fit on that prefix every round.
+- **Optimistic fills.** Tick logs store top-of-book without level sizes, so
+  fills assume unlimited depth at best bid/ask. Real fills on size would be
+  worse.
+- **Fixed trading rule.** `buy_yes`/`buy_no` stakes a fixed `--usdc` amount
+  on that side (closing any opposite-side holding first); `hold` does
+  nothing; a stake that exceeds remaining cash is skipped, not resized.
+
+The backtest never touches `state/paper.json` — it runs against a fresh
+in-memory ledger each time.
 
 ## Tests
 
