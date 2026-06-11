@@ -1,0 +1,74 @@
+# Autopilot: one swarm round per hour, state persisted to the bot-state branch.
+#
+# One-time setup:
+#   1. Land this file on the repo's DEFAULT branch -- GitHub only triggers
+#      scheduled workflows from there.
+#   2. Settings -> Secrets and variables -> Actions:
+#        secret   GEMINI_API_KEY          (free key: aistudio.google.com/app/apikey)
+#        variable POLYMARKET_MARKET_SLUG  (an open ETH-price market slug)
+#   3. Actions tab -> autopilot -> "Run workflow" for a manual smoke test.
+#
+# Every run commits state/ + logs/ to the bot-state branch (created on first
+# run). Pushes made with GITHUB_TOKEN don't trigger workflows, so no loops.
+# Hourly cadence = 24 rounds x 6 Gemini calls = 144 requests/day, inside the
+# free tier's daily budget.
+
+name: autopilot
+
+on:
+  schedule:
+    - cron: "17 * * * *"  # hourly at :17 -- top-of-hour crons queue badly
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autopilot  # never run two rounds at once; later runs queue
+
+jobs:
+  round:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore state from the bot-state branch
+        run: |
+          if git fetch --depth 1 origin bot-state; then
+            git checkout FETCH_HEAD -- state || true
+            git checkout FETCH_HEAD -- logs || true
+          fi
+
+      - name: Run one autopilot round
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          POLYMARKET_MARKET_SLUG: ${{ vars.POLYMARKET_MARKET_SLUG || secrets.POLYMARKET_MARKET_SLUG }}
+        run: python -m src.autopilot round
+
+      - name: Publish state to the bot-state branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pub="$RUNNER_TEMP/state-pub"
+          mkdir -p "$pub" && cd "$pub"
+          git init -q -b bot-state
+          git config user.name "autopilot[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin bot-state; then
+            git reset -q --soft FETCH_HEAD
+          fi
+          mkdir -p state logs
+          cp -r "$GITHUB_WORKSPACE/state/." state/ 2>/dev/null || true
+          cp -r "$GITHUB_WORKSPACE/logs/." logs/ 2>/dev/null || true
+          git add -A
+          git commit -q -m "autopilot round $(date -u +'%Y-%m-%dT%H:%M:%SZ')" || echo "no state changes"
+          git push -q origin HEAD:refs/heads/bot-state

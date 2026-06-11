@@ -15,15 +15,16 @@ public-API calls per tick and writes a JSONL record:
 - ETH/USDT top-of-book from Binance public REST.
 - Polymarket CLOB orderbook for every outcome of a configured market.
 
-Future phases (`src/sim/`, `src/agents/`, `src/paper/`, `src/backtest/`) are
-scaffolded as stubs that raise `NotImplementedError`. Their planned roles:
+Only `src/backtest/` remains a stub that raises `NotImplementedError`:
 
-| Phase | Module          | Status   | Purpose                                                       |
-| ----- | --------------- | -------- | ------------------------------------------------------------- |
-| 2     | `src/sim/`      | **done** | "MiroFish" Monte Carlo / GBM ETH-price simulator.             |
-| 3     | `src/agents/`   | **done** | Six Gemini-powered agents (free tier) that vote on demand.    |
-| 4     | `src/paper/`    | **done** | Paper-fill ledger and P&L tracking.                           |
-| 5     | `src/backtest/` | stub     | Historical replay of `logs/ticks-*.jsonl` through the swarm.  |
+| Phase | Module           | Status   | Purpose                                                          |
+| ----- | ---------------- | -------- | ---------------------------------------------------------------- |
+| 2     | `src/sim/`       | **done** | "MiroFish" Monte Carlo / GBM ETH-price simulator.                |
+| 3     | `src/agents/`    | **done** | Six Gemini-powered agents (free tier) that vote on demand.       |
+| 4     | `src/paper/`     | **done** | Paper-fill ledger and P&L tracking.                              |
+| 5     | `src/backtest/`  | stub     | Historical replay of `logs/ticks-*.jsonl` through the swarm.     |
+| 6     | `src/learn/`     | **done** | Self-learning: votes scored vs realized moves, adaptive weights. |
+| 7     | `src/autopilot/` | **done** | Unattended rounds; runs hourly in GitHub Actions with the PC off. |
 
 ## Setup
 
@@ -116,6 +117,107 @@ The fill walker (`fill_market_buy` / `fill_market_sell` in
 `(price, size)` tuples plus a budget or share target and it returns the
 exact average fill price. Tests assert exact values across single-level,
 multi-level walk, and fee-reserved cases.
+
+## Self-learning weights (Phase 6)
+
+Every autopilot round files a prediction record: each role's vote plus the
+YES mid at decision time. One resolution horizon later (default 1 h, see
+`AUTOPILOT_RESOLVE_SEC`) the record is scored against the realized YES-mid
+move:
+
+- `buy_yes` / `buy_no` pay ±1 × confidence by direction (moves inside a
+  ±0.005 deadband count as flat);
+- `hold` earns +0.5 × confidence inside the deadband, −0.25 × outside it.
+
+Scores drive a per-role multiplicative-weights update
+(`w *= exp(0.35 × score)`, clamped to [0.25, 4]) persisted in
+`state/weights.json` alongside an EWMA hit-rate. The learned weights feed
+back into the bot twice:
+
+1. **Position sizing** — ticket = 5% of cash × arbitrator confidence ×
+   (0.5 + reliability-weighted tally margin), capped at 10% of cash,
+   minimum $5.
+2. **The arbitrator's prompt** — it sees each role's weight, hit-rate and
+   sample count via a `swarm_track_record` section in the observation.
+
+The learning signal is short-horizon mid direction: noisy and
+regime-dependent. Treat the weights as an adaptive prior, not evidence of
+edge.
+
+## Autopilot (Phase 7) — runs while your PC is off
+
+One round = log a tick → score due predictions (Phase 6) → swarm vote with
+the track record injected → paper trade (rotating out of an opposite-side
+position first) → mark-to-market → persist. Guardrails: a drawdown circuit
+breaker stops new trades below 50% of starting cash, minimum ticket,
+per-trade cap, and it is paper-only by construction (Phase 4 ledger).
+
+```bash
+python -m src.autopilot round             # one round (cron entrypoint)
+python -m src.autopilot loop --every 900  # VPS mode: a round every 15 min
+python -m src.autopilot status            # weights, pending, ledger, last rounds
+```
+
+Without `GEMINI_API_KEY` (or with `--no-llm`) a round still logs the tick,
+resolves predictions and marks-to-market — it just opens no trades.
+
+### Free 24/7 hosting via GitHub Actions
+
+`.github/workflows/autopilot.yml` runs one round per hour and commits
+`state/` + `logs/` to a `bot-state` branch (created automatically on the
+first run). Setup:
+
+1. Get this code onto the repo's **default branch** — GitHub only triggers
+   scheduled workflows from there.
+2. *Settings → Secrets and variables → Actions*: add a secret
+   `GEMINI_API_KEY`; under *Variables* add `POLYMARKET_MARKET_SLUG`.
+3. *Actions* tab → `autopilot` → *Run workflow* to smoke-test one round.
+
+Watch it from anywhere: each run's JSON summary is in the Actions log, and
+the `bot-state` branch always holds the live `state/rounds.jsonl`,
+`state/weights.json` and ledger. Pull it locally with:
+
+```bash
+git fetch origin bot-state
+git checkout origin/bot-state -- state logs   # overwrites local state/
+python -m src.autopilot status
+```
+
+Notes:
+
+- Hourly = 24 rounds × 6 calls = 144 Gemini requests/day, inside the free
+  tier's daily budget; don't crank the cron much past every 30 minutes.
+- MiroFish needs ~30 ticks to fit, so its observation section reports
+  `available: false` for roughly the first 30 hours; the swarm votes
+  without it until then.
+- GitHub pauses cron schedules in repos with ~60 days of no activity; the
+  Actions tab shows a one-click re-enable.
+- When the market resolves, settle and repoint:
+  `python -m src.paper settle --winner Yes`, then update
+  `POLYMARKET_MARKET_SLUG` to a fresh slug.
+
+### Alternative: a tiny VPS
+
+For tighter cadence plus the continuous 5-second feed, run the loop under
+systemd on any always-on box:
+
+```ini
+# /etc/systemd/system/autopilot.service
+[Unit]
+Description=Polymarket paper autopilot
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/Nuk3erPortfolio
+EnvironmentFile=/opt/Nuk3erPortfolio/.env
+ExecStart=/opt/Nuk3erPortfolio/.venv/bin/python -m src.autopilot loop --every 900
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Optionally run `python -m src.main` as a second unit for per-tick data.
 
 ## Tests
 

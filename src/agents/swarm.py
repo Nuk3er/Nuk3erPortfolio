@@ -76,7 +76,9 @@ ARBITRATOR_PROMPT = (
     "observation. Their votes are provided. Produce the final swarm decision. Weight "
     "agreement: if multiple agents agree, lean their way. Risk's 'hold' is a strong veto "
     "unless three other agents agree on a direction. Confidence should reflect how united "
-    "the swarm was."
+    "the swarm was. If the observation includes a swarm_track_record section, treat it as "
+    "each role's historical reliability: favour roles with a high hit_rate over many scored "
+    "rounds and discount persistently wrong ones."
 )
 
 
